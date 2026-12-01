@@ -535,6 +535,63 @@ class AppDatabase extends _$AppDatabase {
     entries,
   )..where((e) => e.id.isIn(ids))).write(EntriesCompanion(paid: Value(paid), updatedAt: Value(now())));
 
+  /// Paga a fatura: marca as compras como pagas e tira o dinheiro de [fromAccountId]
+  /// (uma transferência para o cartão, com id fixo: pagar de novo não duplica).
+  /// Não é gasto novo: as compras já contaram quando foram feitas.
+  Future<void> payInvoice({
+    required String cardId,
+    required String dueMonth,
+    required Iterable<String> purchaseIds,
+    required int total,
+    required String fromAccountId,
+    required String date,
+    required String cardName,
+  }) => transaction(() async {
+    await setPaidAll(purchaseIds, true);
+    final t = now();
+    await into(entries).insertOnConflictUpdate(
+      EntriesCompanion.insert(
+        id: invoicePaymentId(cardId, dueMonth),
+        createdAt: t,
+        updatedAt: t,
+        type: EntryType.transferencia,
+        amount: total,
+        date: date,
+        description: Value('Fatura $cardName'),
+        accountId: fromAccountId,
+        toAccountId: Value(cardId),
+        paid: const Value(true),
+        deletedAt: const Value(null),
+      ),
+    );
+  });
+
+  /// Desfaz o pagamento: compras voltam a "a pagar" e o dinheiro volta para a conta.
+  Future<void> unpayInvoice({
+    required String cardId,
+    required String dueMonth,
+    required Iterable<String> purchaseIds,
+  }) => transaction(() async {
+    await setPaidAll(purchaseIds, false);
+    await softDelete(entries, invoicePaymentId(cardId, dueMonth));
+  });
+
+  static String invoicePaymentId(String cardId, String dueMonth) => 'pay-$cardId-$dueMonth';
+
+  /// Acerta o ponto de partida de uma conta (Conferir saldos / Saldo atual).
+  Future<void> setAccountStart(String id, int initialBalance, {String? balanceDate}) =>
+      (update(accounts)..where((a) => a.id.equals(id))).write(
+        AccountsCompanion(
+          initialBalance: Value(initialBalance),
+          balanceDate: balanceDate == null ? const Value.absent() : Value(balanceDate),
+          updatedAt: Value(now()),
+        ),
+      );
+
+  /// Acerta o ponto de partida de um envelope.
+  Future<void> setEnvelopeStart(String id, int initialBalance) => (update(envelopes)..where((e) => e.id.equals(id)))
+      .write(EnvelopesCompanion(initialBalance: Value(initialBalance), updatedAt: Value(now())));
+
   Future<void> setTitheStatus(Iterable<String> ids, TitheStatus status) => (update(
     entries,
   )..where((e) => e.id.isIn(ids))).write(EntriesCompanion(titheStatus: Value(status), updatedAt: Value(now())));

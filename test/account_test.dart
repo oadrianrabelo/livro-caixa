@@ -53,4 +53,49 @@ void main() {
     final lines = accountStatement(account, await db.select(db.entries).get());
     expect([for (final l in lines) l.after], [-10000, 0]);
   });
+
+  test('pagar fatura tira da conta, não conta como gasto de novo, e desfaz', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final nubank = await db.addAccount(name: 'Nubank', type: AccountType.corrente, initialBalance: 100000);
+    final card = await db.addAccount(name: 'Nu', type: AccountType.cartao, closingDay: 3, dueDay: 10);
+    final buy = await db.saveEntry(
+      type: EntryType.despesa,
+      amount: 30000,
+      date: '2026-11-01',
+      description: 'Mercado',
+      accountId: card,
+      paid: false,
+    );
+    Future<Account> acc(String id) async =>
+        (await (db.select(db.accounts)..where((a) => a.id.equals(id))).get()).single;
+    Future<List<Entry>> live() => (db.select(db.entries)..where((e) => e.deletedAt.isNull())).get();
+
+    await db.payInvoice(
+      cardId: card,
+      dueMonth: '2026-11',
+      purchaseIds: [buy],
+      total: 30000,
+      fromAccountId: nubank,
+      date: '2026-11-10',
+      cardName: 'Nu',
+    );
+    expect(accountBalance(await acc(nubank), await live()), 70000);
+    expect(accountBalance(await acc(card), await live()), 0); // compra (−) + pagamento (+)
+    // Pagar de novo não duplica.
+    await db.payInvoice(
+      cardId: card,
+      dueMonth: '2026-11',
+      purchaseIds: [buy],
+      total: 30000,
+      fromAccountId: nubank,
+      date: '2026-11-10',
+      cardName: 'Nu',
+    );
+    expect(accountBalance(await acc(nubank), await live()), 70000);
+
+    await db.unpayInvoice(cardId: card, dueMonth: '2026-11', purchaseIds: [buy]);
+    expect(accountBalance(await acc(nubank), await live()), 100000);
+    expect((await live()).firstWhere((e) => e.id == buy).paid, isFalse);
+  });
 }

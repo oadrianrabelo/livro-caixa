@@ -275,11 +275,13 @@ class _MonthSheet extends StatelessWidget {
           value: e.amount,
           checked: e.recurringId != null ? e.paid : null, // entrada fixa: ✓ quando cair
           onCheck: () => scope.db.setPaid(e.id, !e.paid),
-          note: switch (e.titheStatus) {
-            TitheStatus.pendente => 'dízimo pendente',
-            TitheStatus.isento => 'sem dízimo',
-            _ => null,
-          },
+          note: e.envelopeId != null
+              ? 'do guardado'
+              : switch (e.titheStatus) {
+                  TitheStatus.pendente => 'dízimo pendente',
+                  TitheStatus.isento => 'sem dízimo',
+                  _ => null,
+                },
           onTap: () => showEntryForm(context, editing: e),
         ),
       // Ainda não caiu: a lápis. Ao marcar ✓ (caiu), já oferece separar o dízimo.
@@ -358,7 +360,7 @@ class _MonthSheet extends StatelessWidget {
                 noteColor: !inv.paid && inv.dueDate.compareTo(today()) <= 0 ? p.redInk : null,
                 value: inv.total,
                 checked: inv.paid,
-                onCheck: () => scope.db.setPaidAll(inv.purchases.map((e) => e.id), !inv.paid),
+                onCheck: () => toggleInvoicePaid(context, inv),
                 onTap: () => showInvoiceSheet(context, inv),
               ),
           for (final e in list)

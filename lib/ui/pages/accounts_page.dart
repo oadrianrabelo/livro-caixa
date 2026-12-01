@@ -171,7 +171,7 @@ class AccountsPage extends StatelessWidget {
             subtitle: goal == null
                 ? null
                 : 'Meta ${formatBRL(goal)} · ${(balance * 100 / goal).clamp(0, 999).round()}%',
-            onTap: () => showEnvelopeEditor(context, editing: e),
+            onTap: () => showEnvelopeStatement(context, e),
             trailing: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -228,6 +228,13 @@ class AccountsPage extends StatelessWidget {
           trailing: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
+              LcButton(
+                'Conferir saldos',
+                icon: LucideIcons.scale,
+                kind: LcButtonKind.ghost,
+                onPressed: () => showReconcile(context),
+              ),
+              const SizedBox(width: 6),
               LcButton(
                 'Importar extrato',
                 icon: LucideIcons.fileUp,
