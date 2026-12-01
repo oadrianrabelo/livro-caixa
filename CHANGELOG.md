@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.17.0](https://github.com/oadrianrabelo/livro-caixa/compare/v0.16.1...v0.17.0) (2026-12-01)
+
+
+### ✨ Novas Funcionalidades
+
+* pagar fatura saindo de uma conta, conferir saldos e extrato do envelope ([#45](https://github.com/oadrianrabelo/livro-caixa/issues/45)) ([eb866ee](https://github.com/oadrianrabelo/livro-caixa/commit/eb866eed04eb8293d34316d59f7c9b298dc21ff1))
+
+
+### 📚 Documentação
+
+* política de privacidade (exigida pelo Google para publicar o login) ([#43](https://github.com/oadrianrabelo/livro-caixa/issues/43)) ([0b71da3](https://github.com/oadrianrabelo/livro-caixa/commit/0b71da30771bb2adc5ffe85d9a82a5151ca401cf))
+
 ## [0.16.1](https://github.com/oadrianrabelo/livro-caixa/compare/v0.16.0...v0.16.1) (2026-11-24)
 
 
