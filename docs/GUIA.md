@@ -144,6 +144,8 @@ No app do Nubank, exporte a fatura do cartão ou o extrato da conta em **CSV**. 
 **Carteira → Importar extrato** (ou Ajustes → Backup). Escolha o cartão/conta e pronto.
 Importar o mesmo arquivo de novo não duplica nada. Os lançamentos entram sem categoria.
 
+
+**E o que já foi lançado à mão?** Antes de importar aparece a lista das linhas. As que parecem já lançadas (mesmo valor, mesmo tipo, data até 3 dias de diferença, em qualquer conta menos o vale) vêm **desmarcadas**, com "parece 'Mercado' de 12/11 (Nubank)". Confira: se for outra compra igual, marque. Linhas já importadas antes aparecem como "já importado".
 ## Privacidade e lembretes (Ajustes)
 - **Bloquear com PIN**: pede o PIN ao abrir e ao voltar depois de 1 minuto. No Android, dá para usar a digital.
 - **Lembretes no celular**: "vence amanhã" e "vence hoje" (9h), o vale que renova e o dízimo a separar.

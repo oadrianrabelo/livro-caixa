@@ -807,7 +807,7 @@ Future<void> showImportCsv(BuildContext context) async {
     return;
   }
   if (!context.mounted) return;
-  await showLcDialog(context, builder: (_) => _ImportPreview(result: result));
+  await showLcDialog(context, width: 560, builder: (_) => _ImportPreview(result: result));
 }
 
 class _ImportPreview extends StatefulWidget {
@@ -820,6 +820,7 @@ class _ImportPreview extends StatefulWidget {
 
 class _ImportPreviewState extends State<_ImportPreview> {
   String? _accountId;
+  Set<int>? _off; // linhas desmarcadas (começa com as que parecem repetidas)
 
   @override
   Widget build(BuildContext context) {
@@ -835,18 +836,105 @@ class _ImportPreviewState extends State<_ImportPreview> {
         )
         .toList();
     final acc = accounts.where((a) => a.id == _accountId).firstOrNull ?? accounts.firstOrNull;
-    final out = r.lines.where((l) => !l.income).fold(0, (s, l) => s + l.amount);
-    final inn = r.lines.where((l) => l.income).fold(0, (s, l) => s + l.amount);
+    final data = scope.data;
+    // O que já foi lançado à mão (mesmo valor, data perto) vem desmarcado.
+    final dups = data.memo((
+      'importDups',
+      r.hashCode,
+    ), () => likelyDuplicates(r.lines, data.entries, skipAccounts: data.valeAccountIds));
+    final off = _off ??= dups.keys.toSet();
+    final ids = {for (final e in data.entries) e.id};
+    bool already(int i) => acc != null && ids.contains(importedEntryId(acc.id, r.lines[i].key));
+    final chosen = [
+      for (var i = 0; i < r.lines.length; i++)
+        if (!off.contains(i) && !already(i)) i,
+    ];
+    final out = chosen.where((i) => !r.lines[i].income).fold(0, (s, i) => s + r.lines[i].amount);
+    final inn = chosen.where((i) => r.lines[i].income).fold(0, (s, i) => s + r.lines[i].amount);
+    final nDup = dups.keys.where((i) => !already(i)).length;
     return LcDialogBody(
       title: isCard ? 'Importar fatura do cartão' : 'Importar extrato da conta',
       content: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            '${r.lines.length} lançamentos · gastos ${formatBRL(out)}'
+            '${chosen.length} de ${r.lines.length} para importar · gastos ${formatBRL(out)}'
             '${inn > 0 ? ' · entradas ${formatBRL(inn)}' : ''}'
             '${r.skipped > 0 ? '\n${r.skipped} linha(s) ignorada(s) (pagamentos/estornos)' : ''}',
             style: TextStyle(fontSize: 13.5, color: p.ink, height: 1.45),
+          ),
+          if (nDup > 0)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Text(
+                '$nDup ${nDup == 1 ? 'parece já ter sido lançada' : 'parecem já ter sido lançadas'} à mão '
+                '(mesmo valor, data perto): ${nDup == 1 ? 'veio desmarcada' : 'vieram desmarcadas'}. '
+                'Confira e marque se forem outra compra.',
+                style: TextStyle(fontSize: 12.5, color: p.accent, height: 1.35),
+              ),
+            ),
+          const SizedBox(height: 10),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 320),
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                border: Border.all(color: hairline(p)),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: r.lines.length,
+                itemBuilder: (context, i) {
+                  final l = r.lines[i];
+                  final done = already(i);
+                  final on = !done && !off.contains(i);
+                  final dup = dups[i];
+                  return InkWell(
+                    onTap: done ? null : () => setState(() => on ? off.add(i) : off.remove(i)),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      child: Row(
+                        children: [
+                          Icon(
+                            done ? LucideIcons.check : (on ? LucideIcons.squareCheck : LucideIcons.square),
+                            size: 17,
+                            color: done ? p.pencil : (on ? p.accent : p.pencil),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  l.description,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 13.5, color: on ? p.ink : p.pencil),
+                                ),
+                                Text(
+                                  done
+                                      ? '${formatDate(l.date)} · já importado'
+                                      : dup != null
+                                      ? '${formatDate(l.date)} · parece "${data.labelOf(dup)}" de '
+                                            '${formatDate(dup.date).substring(0, 5)} (${data.account(dup.accountId)?.name ?? '?'})'
+                                      : formatDate(l.date),
+                                  maxLines: 2,
+                                  style: TextStyle(fontSize: 11.5, color: dup != null && !done ? p.accent : p.pencil),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Text(
+                            '${l.income ? '+' : ''}${formatBRL(l.amount)}',
+                            style: p.mono(13, color: l.income ? p.greenInk : (on ? p.ink : p.pencil)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
           ),
           const SizedBox(height: 14),
           if (accounts.isEmpty)
@@ -863,7 +951,8 @@ class _ImportPreviewState extends State<_ImportPreview> {
             ),
           const SizedBox(height: 10),
           Text(
-            'Entram sem categoria (dá para ajustar depois). Importar o mesmo arquivo de novo não duplica nada.'
+            'Entram sem categoria (dá para ajustar depois). Importar o mesmo arquivo de novo não duplica nada; '
+            'o que já foi lançado à mão aparece desmarcado.'
             '${inn > 0 ? ' As entradas pedem para separar o dízimo.' : ''}',
             style: TextStyle(fontSize: 12.5, color: p.pencil),
           ),
@@ -879,8 +968,14 @@ class _ImportPreviewState extends State<_ImportPreview> {
               : () async {
                   final added = await scope.db.importLines(
                     lines: [
-                      for (final l in r.lines)
-                        (date: l.date, description: l.description, amount: l.amount, income: l.income, key: l.key),
+                      for (final i in chosen)
+                        (
+                          date: r.lines[i].date,
+                          description: r.lines[i].description,
+                          amount: r.lines[i].amount,
+                          income: r.lines[i].income,
+                          key: r.lines[i].key,
+                        ),
                     ],
                     accountId: acc.id,
                     card: isCard,
