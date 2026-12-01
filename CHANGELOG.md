@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.0](https://github.com/oadrianrabelo/livro-caixa/compare/v0.17.0...v0.18.0) (2026-12-01)
+
+
+### ✨ Novas Funcionalidades
+
+* importar extrato sem duplicar o que já foi lançado à mão ([#46](https://github.com/oadrianrabelo/livro-caixa/issues/46)) ([1f73638](https://github.com/oadrianrabelo/livro-caixa/commit/1f736381a6e0f8765621ffd183f5ddd0f2de91d1))
+
 ## [0.17.0](https://github.com/oadrianrabelo/livro-caixa/compare/v0.16.1...v0.17.0) (2026-12-01)
 
 
