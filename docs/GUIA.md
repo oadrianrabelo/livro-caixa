@@ -79,6 +79,19 @@ O histórico do mercado sincroniza entre os celulares, então o relatório é da
 
 Carteira → toque numa conta: aparece o **saldo agora** e o extrato, do mais novo ao mais antigo, com quanto ficou depois de cada lançamento, até o saldo inicial. Embaixo, os lançados na conta que ainda não foram pagos (não contam no saldo). Toque num lançamento para corrigir. Em Lançamentos, a busca também acha pelo nome da conta (ex.: "bb").
 
+## Conferir saldos (quando os números não batem)
+
+Carteira → **Conferir saldos**: aparece cada conta, o vale e cada envelope com o valor que o app tem. Digite ao lado o que o banco (ou o app do vale) mostra agora e toque **Acertar**. Os lançamentos continuam como estão; o app só acerta o ponto de partida de cada um. Bom para fazer no fim do mês.
+
+## Pagar a fatura do cartão
+
+Na página do mês, toque no ○ da fatura (ou Carteira → cartão → **Pagar fatura**) e escolha **de qual conta saiu o dinheiro** (ex.: Nubank). O saldo dessa conta diminui; não conta como gasto de novo, porque as compras já entraram no mês. "Desfazer pagamento" devolve o dinheiro para a conta. "Só marcar como paga" marca sem mexer em conta nenhuma.
+
+## Envelopes (Guardado)
+
+Carteira → toque no envelope: mostra **quanto tem agora** e o extrato (o que foi guardado e tirado, com quanto ficou depois de cada um), com os botões Guardar e Tirar. Em **Editar**, o campo é **Saldo atual**: ponha quanto tem de verdade e o app acerta.
+Tirar do envelope entra no mês como entrada "do guardado" (sem dízimo). Na aba Ano, isso não conta como "Entrou": desconta do Guardado.
+
 ## Acertar o saldo de uma conta
 
 Carteira → toque na conta → **Editar** → **Saldo atual**: ponha o que o banco mostra agora e salve. Os lançamentos continuam como estão; o app só ajusta o ponto de partida da conta para o saldo bater.

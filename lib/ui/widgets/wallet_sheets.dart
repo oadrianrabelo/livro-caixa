@@ -1,6 +1,7 @@
 // Diálogos da carteira: fatura do cartão, envelopes (Guardado) e A receber.
 import 'dart:convert';
 
+import 'package:drift/drift.dart' show Value;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
@@ -11,6 +12,8 @@ import '../../data/database.dart';
 import '../../domain/cards.dart';
 import '../../domain/csv_import.dart';
 import '../../domain/envelopes.dart';
+import '../../domain/vale.dart';
+import '../../domain/finance.dart';
 import '../kit/kit.dart';
 import '../theme/paper.dart';
 import 'entry_form.dart';
@@ -24,7 +27,6 @@ Future<void> showInvoiceSheet(BuildContext context, Invoice inv) => showLcSheet(
   builder: (c) {
     final p = Paper.of(c);
     final data = AppScope.of(c).data;
-    final db = AppScope.of(c).db;
     return SafeArea(
       child: Padding(
         padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
@@ -64,12 +66,12 @@ Future<void> showInvoiceSheet(BuildContext context, Invoice inv) => showLcSheet(
               mainAxisAlignment: MainAxisAlignment.end,
               children: [
                 LcButton(
-                  inv.paid ? 'Desmarcar como paga' : 'Marcar fatura como paga',
+                  inv.paid ? 'Desfazer pagamento' : 'Pagar fatura',
                   icon: inv.paid ? LucideIcons.undo2 : LucideIcons.check,
                   kind: inv.paid ? LcButtonKind.secondary : LcButtonKind.primary,
                   onPressed: () async {
-                    await db.setPaidAll(inv.purchases.map((e) => e.id), !inv.paid);
-                    if (c.mounted) Navigator.pop(c);
+                    Navigator.pop(c);
+                    await toggleInvoicePaid(context, inv);
                   },
                 ),
               ],
@@ -81,9 +83,358 @@ Future<void> showInvoiceSheet(BuildContext context, Invoice inv) => showLcSheet(
   },
 );
 
+/// Pagar (ou desfazer) a fatura. Pagar pergunta de qual conta saiu o dinheiro:
+/// o saldo dela diminui, sem contar como gasto de novo (as compras já contaram).
+Future<void> toggleInvoicePaid(BuildContext context, Invoice inv) async {
+  final scope = AppScope.of(context);
+  final ids = inv.purchases.map((e) => e.id);
+  if (inv.paid) {
+    await scope.db.unpayInvoice(cardId: inv.card.id, dueMonth: inv.dueMonth, purchaseIds: ids);
+    if (context.mounted) lcToast(context, 'Pagamento desfeito: o dinheiro voltou para a conta.');
+    return;
+  }
+  final data = scope.data;
+  final accounts = [
+    for (final a in data.accounts)
+      if (!a.archived && a.type != AccountType.vale && a.type != AccountType.cartao) a,
+  ];
+  // Sugere a conta usada no último pagamento deste cartão; senão, a de maior saldo.
+  final last =
+      (data.entries.where((e) => e.id.startsWith('pay-${inv.card.id}-') && e.deletedAt == null).toList()
+            ..sort((a, b) => b.date.compareTo(a.date)))
+          .firstOrNull
+          ?.accountId;
+  String? from = accounts.any((a) => a.id == last)
+      ? last
+      : (accounts.toList()..sort((a, b) => accountBalance(b, data.entries).compareTo(accountBalance(a, data.entries))))
+            .firstOrNull
+            ?.id;
+  final choice = await showLcDialog<String>(
+    context,
+    builder: (c) => StatefulBuilder(
+      builder: (c, setLocal) => LcDialogBody(
+        title: 'Pagar fatura ${inv.card.name}',
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(formatBRL(inv.total), style: Paper.of(c).mono(24, weight: FontWeight.w700)),
+            const SizedBox(height: 12),
+            if (accounts.isNotEmpty)
+              LcSelect<String?>(
+                label: 'Pago com o dinheiro de',
+                value: from,
+                options: [
+                  for (final a in accounts)
+                    LcOption(a.id, a.name, subtitle: formatBRL(accountBalance(a, data.entries))),
+                ],
+                onChanged: (v) => setLocal(() => from = v),
+              ),
+            const SizedBox(height: 8),
+            Text(
+              'Sai dessa conta, mas não conta como gasto de novo: as compras já entraram no mês.',
+              style: TextStyle(fontSize: 12.5, color: Paper.of(c).pencil, height: 1.35),
+            ),
+          ],
+        ),
+        actions: [
+          LcButton('Só marcar como paga', kind: LcButtonKind.ghost, onPressed: () => Navigator.pop(c, 'mark')),
+          LcButton('Pagar', icon: LucideIcons.check, onPressed: from == null ? null : () => Navigator.pop(c, 'pay')),
+        ],
+      ),
+    ),
+  );
+  if (choice == 'mark') {
+    await scope.db.setPaidAll(ids, true);
+  } else if (choice == 'pay' && from != null) {
+    await scope.db.payInvoice(
+      cardId: inv.card.id,
+      dueMonth: inv.dueMonth,
+      purchaseIds: ids,
+      total: inv.total,
+      fromAccountId: from!,
+      date: today(),
+      cardName: inv.card.name,
+    );
+    if (context.mounted) lcToast(context, 'Fatura paga com ${data.account(from)?.name ?? 'a conta'}.');
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Conferir saldos: o que o app diz × o que o banco mostra
+// ---------------------------------------------------------------------------
+
+Future<void> showReconcile(BuildContext context) =>
+    showLcSheet<void>(context, maxWidth: 600, builder: (_) => const _Reconcile());
+
+class _Reconcile extends StatefulWidget {
+  const _Reconcile();
+
+  @override
+  State<_Reconcile> createState() => _ReconcileState();
+}
+
+class _ReconcileState extends State<_Reconcile> {
+  final Map<String, TextEditingController> _c = {};
+  bool _saving = false;
+
+  @override
+  void dispose() {
+    for (final c in _c.values) {
+      c.dispose();
+    }
+    super.dispose();
+  }
+
+  TextEditingController _ctrl(String id, int value) =>
+      _c.putIfAbsent(id, () => TextEditingController(text: centsToInput(value)));
+
+  Future<void> _save(List<Account> accounts, List<Envelope> envs) async {
+    if (_saving) return;
+    _saving = true;
+    final scope = AppScope.of(context);
+    final data = scope.data;
+    final now = DateTime.now();
+    var changed = 0;
+    for (final a in accounts) {
+      final typed = parseBRL(_c[a.id]?.text ?? '');
+      if (typed == null) continue;
+      if (a.type == AccountType.vale) {
+        final cur = valeStatus(a, data.entries, now).left;
+        if (typed == cur && a.balanceDate != null) continue;
+        // Acerto hoje: dali em diante acumula.
+        final base = valeStatus(a.copyWith(initialBalance: 0, balanceDate: Value(today())), data.entries, now).left;
+        await scope.db.setAccountStart(a.id, typed - base, balanceDate: today());
+      } else {
+        final cur = accountBalance(a, data.entries);
+        if (typed == cur) continue;
+        await scope.db.setAccountStart(a.id, a.initialBalance + typed - cur);
+      }
+      changed++;
+    }
+    for (final e in envs) {
+      final typed = parseBRL(_c['env-${e.id}']?.text ?? '');
+      if (typed == null) continue;
+      final cur = envelopeBalance(e, data.entries);
+      if (typed == cur) continue;
+      await scope.db.setEnvelopeStart(e.id, e.initialBalance + typed - cur);
+      changed++;
+    }
+    if (!mounted) return;
+    Navigator.pop(context);
+    lcToast(
+      context,
+      changed == 0 ? 'Tudo batendo.' : '$changed ${changed == 1 ? 'saldo acertado' : 'saldos acertados'}.',
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = AppScope.of(context).data;
+    final p = Paper.of(context);
+    final now = DateTime.now();
+    final accounts = [
+      for (final a in data.accounts)
+        if (!a.archived && a.type != AccountType.cartao) a,
+    ];
+    final envs = [
+      for (final e in data.envelopes)
+        if (!e.archived) e,
+    ];
+    Widget row(String id, String name, String hint, int value) {
+      final c = _ctrl(id, value);
+      final typed = parseBRL(c.text);
+      final diff = typed == null ? 0 : typed - value;
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    name,
+                    style: TextStyle(fontSize: 14.5, color: p.ink, fontWeight: FontWeight.w500),
+                  ),
+                  Text(
+                    diff == 0
+                        ? 'no app: ${formatBRL(value)}'
+                        : 'no app: ${formatBRL(value)} · acerta ${diff > 0 ? '+' : '−'}${formatBRL(diff.abs())}',
+                    style: TextStyle(fontSize: 12, color: diff == 0 ? p.pencil : p.accent),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(
+              width: 150,
+              child: LcField(
+                controller: c,
+                prefix: r'R$ ',
+                hint: hint,
+                keyboardType: const TextInputType.numberWithOptions(decimal: true, signed: true),
+                onChanged: (_) => setState(() {}),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Conferir saldos',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.ink),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Ponha o que o banco (ou o app do vale) mostra agora. Os lançamentos ficam como estão: '
+            'o app só acerta o ponto de partida de cada um para bater.',
+            style: TextStyle(fontSize: 12.5, color: p.pencil, height: 1.35),
+          ),
+          const SizedBox(height: 14),
+          LcGroup(
+            title: 'CONTAS',
+            children: [
+              for (final a in accounts)
+                row(
+                  a.id,
+                  a.name,
+                  '0,00',
+                  a.type == AccountType.vale ? valeStatus(a, data.entries, now).left : accountBalance(a, data.entries),
+                ),
+            ],
+          ),
+          if (envs.isNotEmpty)
+            LcGroup(
+              title: 'GUARDADO',
+              children: [
+                for (final e in envs)
+                  row('env-${e.id}', '${e.icon} ${e.name}', '0,00', envelopeBalance(e, data.entries)),
+              ],
+            ),
+          Align(
+            alignment: Alignment.centerRight,
+            child: LcButton('Acertar', icon: LucideIcons.check, onPressed: () => _save(accounts, envs)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Envelopes
 // ---------------------------------------------------------------------------
+
+/// Extrato do envelope: o que entrou e saiu, e quanto ficou depois de cada um.
+Future<void> showEnvelopeStatement(BuildContext context, Envelope env) => showLcSheet<void>(
+  context,
+  maxWidth: 600,
+  builder: (c) => ListenableBuilder(
+    listenable: AppScope.of(c).data,
+    builder: (c, _) {
+      final data = AppScope.of(c).data;
+      final p = Paper.of(c);
+      final e0 = data.envelopes.where((e) => e.id == env.id).firstOrNull ?? env;
+      final moves = [
+        for (final e in data.entries)
+          if (e.deletedAt == null && e.envelopeId == e0.id) e,
+      ]..sort((a, b) => a.date != b.date ? a.date.compareTo(b.date) : a.createdAt.compareTo(b.createdAt));
+      var running = e0.initialBalance;
+      final lines = [
+        for (final e in moves) (e: e, after: running += e.type == EntryType.despesa ? e.amount : -e.amount),
+      ];
+      return SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${e0.icon} ${e0.name}',
+                    style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600, color: p.ink),
+                  ),
+                ),
+                LcButton(
+                  'Editar',
+                  icon: LucideIcons.pencil,
+                  small: true,
+                  kind: LcButtonKind.ghost,
+                  onPressed: () => showEnvelopeEditor(c, editing: e0),
+                ),
+              ],
+            ),
+            Text('Tem agora', style: TextStyle(fontSize: 12.5, color: p.pencil)),
+            Text(
+              formatBRL(running),
+              style: p.mono(28, weight: FontWeight.w700, color: p.greenInk),
+            ),
+            const SizedBox(height: 10),
+            Row(
+              children: [
+                LcButton(
+                  'Guardar',
+                  icon: LucideIcons.piggyBank,
+                  small: true,
+                  kind: LcButtonKind.secondary,
+                  onPressed: () => showMoveEnvelope(c, save: true, envelope: e0),
+                ),
+                const SizedBox(width: 8),
+                LcButton(
+                  'Tirar',
+                  icon: LucideIcons.arrowDownLeft,
+                  small: true,
+                  kind: LcButtonKind.secondary,
+                  onPressed: () => showMoveEnvelope(c, save: false, envelope: e0),
+                ),
+              ],
+            ),
+            const SizedBox(height: 14),
+            LcGroup(
+              title: 'EXTRATO',
+              description: 'Toque num item para corrigir. "Tirado" entra no mês como entrada sem dízimo.',
+              children: [
+                for (final l in lines.reversed)
+                  LcRow(
+                    title: data.labelOf(l.e),
+                    subtitle: formatDate(l.e.date),
+                    onTap: () => showEntryForm(c, editing: l.e),
+                    trailing: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${l.e.type == EntryType.despesa ? '+' : '−'} ${formatBRL(l.e.amount)}',
+                          style: p.mono(
+                            13.5,
+                            weight: FontWeight.w600,
+                            color: l.e.type == EntryType.despesa ? p.greenInk : p.ink,
+                          ),
+                        ),
+                        Text('fica ${formatBRL(l.after)}', style: TextStyle(fontSize: 11.5, color: p.pencil)),
+                      ],
+                    ),
+                  ),
+                LcRow(
+                  title: 'Já tinha guardado',
+                  subtitle: 'O ponto de partida (Editar → Saldo atual acerta)',
+                  trailing: Text(formatBRL(e0.initialBalance), style: p.mono(13.5, weight: FontWeight.w600)),
+                ),
+              ],
+            ),
+          ],
+        ),
+      );
+    },
+  ),
+);
 
 /// Guardar num envelope (ou tirar dele). Se não houver envelope, oferece criar.
 Future<void> showMoveEnvelope(
@@ -209,11 +560,26 @@ class _EnvelopeEditor extends StatefulWidget {
 class _EnvelopeEditorState extends State<_EnvelopeEditor> {
   late final _name = TextEditingController(text: widget.editing?.name ?? '');
   late final _icon = TextEditingController(text: widget.editing?.icon ?? '🏺');
-  late final _initial = TextEditingController(
-    text: widget.editing == null || widget.editing!.initialBalance == 0
-        ? ''
-        : centsToInput(widget.editing!.initialBalance),
-  );
+  // Pede o saldo de HOJE do envelope (antes pedia o do começo, e salvar de
+  // novo "desfazia" o que já tinha sido tirado). O app acerta o ponto de partida.
+  late final _initial = TextEditingController();
+  bool _loaded = false;
+
+  int _movements() {
+    final e = widget.editing;
+    if (e == null) return 0;
+    return envelopeBalance(e, AppScope.of(context).data.entries) - e.initialBalance;
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_loaded || widget.editing == null) return;
+    _loaded = true;
+    final now = widget.editing!.initialBalance + _movements();
+    if (now != 0) _initial.text = centsToInput(now);
+  }
+
   late final _goal = TextEditingController(
     text: widget.editing?.goal == null ? '' : centsToInput(widget.editing!.goal!),
   );
@@ -250,7 +616,7 @@ class _EnvelopeEditorState extends State<_EnvelopeEditor> {
             children: [
               Expanded(
                 child: LcField(
-                  label: 'Já tem guardado',
+                  label: widget.editing == null ? 'Já tem guardado' : 'Saldo atual',
                   controller: _initial,
                   prefix: r'R$ ',
                   hint: '0,00',
@@ -296,7 +662,7 @@ class _EnvelopeEditorState extends State<_EnvelopeEditor> {
             final name = _name.text.trim();
             if (name.isEmpty) return;
             final icon = _icon.text.trim().isEmpty ? '🏺' : _icon.text.trim();
-            final initial = parseBRL(_initial.text) ?? 0;
+            final initial = (parseBRL(_initial.text) ?? 0) - _movements();
             final goal = parseBRL(_goal.text);
             if (widget.editing == null) {
               await db.addEnvelope(name: name, icon: icon, initialBalance: initial, goal: goal);

@@ -46,10 +46,16 @@ class _YearPageState extends State<YearPage> {
               monthSummary(data.entries, data.categories, m(i), valeAccounts: data.valeAccountIds, cards: data.cards),
           ],
         );
-        final income = months.fold(0, (s, x) => s + x.income);
+        // Tirado de envelope entra no mês como entrada, mas não é dinheiro novo:
+        // no ano, sai do "Entrou" e desconta do "Guardado".
+        final withdrawn = months.fold(
+          0,
+          (s, x) => s + x.incomes.where((e) => e.envelopeId != null).fold(0, (a, e) => a + e.amount),
+        );
+        final income = months.fold(0, (s, x) => s + x.income) - withdrawn;
         final primicias = months.fold(0, (s, x) => s + x.tithe + x.offering);
         final expense = months.fold(0, (s, x) => s + x.expense);
-        final saved = months.fold(0, (s, x) => s + x.savedTotal);
+        final saved = months.fold(0, (s, x) => s + x.savedTotal) - withdrawn;
         final thisMonth = monthOf(today());
         final future = data.memo(
           ('forecast', thisMonth, scope.prefs.titheBp, scope.prefs.offeringBp),
@@ -100,7 +106,11 @@ class _YearPageState extends State<YearPage> {
                           _Stat('Entrou', income),
                           _Stat('Dízimo e oferta', primicias),
                           _Stat('Gastos', expense),
-                          _Stat('Guardado', saved, color: p.greenInk),
+                          _Stat(
+                            saved >= 0 ? 'Guardado' : 'Tirado do guardado',
+                            saved.abs(),
+                            color: saved >= 0 ? p.greenInk : p.ink,
+                          ),
                           _Stat('Sobrou', income - primicias - expense - saved, color: p.greenInk),
                         ],
                       ),
