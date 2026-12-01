@@ -5,6 +5,10 @@
 //    valores negativos são pagamentos/estornos e ficam de fora.
 //  - Extrato da conta:  Data,Valor,Identificador,Descrição  (05/10/2026,-12.50,...)
 //    negativo = gasto, positivo = entrada.
+import 'dart:convert';
+
+import '../data/database.dart';
+
 class ImportedLine {
   const ImportedLine({
     required this.date,
@@ -111,4 +115,49 @@ ImportResult parseNubankCsv(String text) {
     lines.add(ImportedLine(date: date, description: desc, amount: value.abs(), income: income, key: key));
   }
   return ImportResult(lines, skipped, isCard ? 'cartao' : 'conta');
+}
+
+/// Id que a linha importada ganha (igual ao de `AppDatabase.importLines`).
+String importedEntryId(String accountId, String key) => 'imp-$accountId-${base64Url.encode(utf8.encode(key))}';
+
+/// Para cada linha do extrato que parece já ter sido lançada à mão, o
+/// lançamento parecido: mesmo tipo, mesmo valor e data até [days] dias de
+/// diferença. Cada lançamento casa com uma linha só (a de data mais próxima).
+/// Linhas já importadas antes não entram (a importação já as ignora).
+Map<int, Entry> likelyDuplicates(
+  List<ImportedLine> lines,
+  Iterable<Entry> entries, {
+  required Set<String> skipAccounts,
+  int days = 3,
+}) {
+  final pool = [
+    for (final e in entries)
+      if (e.deletedAt == null &&
+          !e.id.startsWith('imp-') &&
+          e.type != EntryType.transferencia &&
+          !skipAccounts.contains(e.accountId))
+        e,
+  ];
+  final used = <String>{};
+  final out = <int, Entry>{};
+  for (var i = 0; i < lines.length; i++) {
+    final l = lines[i];
+    final d = DateTime.parse(l.date);
+    Entry? best;
+    var bestGap = days + 1;
+    for (final e in pool) {
+      if (used.contains(e.id) || e.amount != l.amount) continue;
+      if ((e.type == EntryType.receita) != l.income) continue;
+      final gap = DateTime.parse(e.date).difference(d).inDays.abs();
+      if (gap < bestGap) {
+        best = e;
+        bestGap = gap;
+      }
+    }
+    if (best != null) {
+      used.add(best.id);
+      out[i] = best;
+    }
+  }
+  return out;
 }
