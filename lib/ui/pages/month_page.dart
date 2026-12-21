@@ -13,6 +13,7 @@ import '../theme/paper.dart';
 import '../widgets/entry_form.dart';
 import '../widgets/wallet_sheets.dart';
 import '../widgets/ledger.dart';
+import '../widgets/review_sheet.dart';
 import '../widgets/tithe_dialog.dart';
 
 const _sectionNames = {
@@ -93,6 +94,21 @@ class _MonthPageState extends State<MonthPage> {
                   ),
                 ),
                 const Spacer(),
+                // Pendências de todos os meses (contas vencidas, sem categoria...).
+                ListenableBuilder(
+                  listenable: AppScope.of(context).data,
+                  builder: (context, _) {
+                    final n = currentReview(AppScope.of(context).data).count;
+                    if (n == 0) return const SizedBox.shrink();
+                    return LcButton(
+                      '$n para arrumar',
+                      icon: LucideIcons.listTodo,
+                      small: true,
+                      kind: LcButtonKind.secondary,
+                      onPressed: () => showReview(context),
+                    );
+                  },
+                ),
                 if (monthNav.openPalette != null)
                   arrow(LucideIcons.search, 'Buscar ou executar', () => monthNav.openPalette!()),
               ],

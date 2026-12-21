@@ -79,6 +79,18 @@ O histórico do mercado sincroniza entre os celulares, então o relatório é da
 
 Carteira → toque numa conta: aparece o **saldo agora** e o extrato, do mais novo ao mais antigo, com quanto ficou depois de cada lançamento, até o saldo inicial. Embaixo, os lançados na conta que ainda não foram pagos (não contam no saldo). Toque num lançamento para corrigir. Em Lançamentos, a busca também acha pelo nome da conta (ex.: "bb").
 
+## Arrumar (pendências de todos os meses)
+
+Quando há algo para trás, aparece no topo da página do mês o botão **"N para arrumar"** (também na busca: "Arrumar"). Ele junta, dos últimos 12 meses:
+- **Contas vencidas** que não foram marcadas como pagas (✓ uma a uma, ou **Todas pagas**);
+- **Faturas vencidas** (toque para pagar, escolhendo a conta);
+- **Entradas fixas que não foram confirmadas** (o salário: ✓ caiu, × não veio);
+- **Dízimo a separar** e **dízimo e oferta a entregar**;
+- **Sem categoria**: o app sugere pela descrição (ex.: "Padaria Pão Quente" → a categoria que vocês usaram em "Padaria"). **Aceitar** aplica todas; tocar no item mostra as categorias para escolher num toque;
+- **Conferir saldos**, quando faz mais de um mês.
+
+Bom para fazer no fim do mês, ou quando voltar ao app depois de um tempo.
+
 ## Conferir saldos (quando os números não batem)
 
 Carteira → **Conferir saldos**: aparece cada conta, o vale e cada envelope com o valor que o app tem. Digite ao lado o que o banco (ou o app do vale) mostra agora e toque **Acertar**. Os lançamentos continuam como estão; o app só acerta o ponto de partida de cada um. Bom para fazer no fim do mês.

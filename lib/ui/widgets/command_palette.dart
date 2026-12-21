@@ -13,6 +13,8 @@ import '../nav.dart';
 import '../theme/paper.dart';
 import 'entry_form.dart';
 import 'kbd.dart';
+import 'review_sheet.dart';
+import 'wallet_sheets.dart';
 import 'tithe_dialog.dart';
 
 class _Command {
@@ -72,6 +74,8 @@ class _PaletteState extends State<_Palette> {
           (c) => showTitheDialog(c, incomes: pending),
           subtitle: '${pending.length} entrada(s) pendente(s)',
         ),
+      _Command(LucideIcons.listTodo, 'Arrumar pendências (vencidas, sem categoria…)', (c) => showReview(c)),
+      _Command(LucideIcons.scale, 'Conferir saldos', (c) => showReconcile(c)),
       _Command(
         LucideIcons.shoppingCart,
         'Mercado: lista, calculadora e vale',
