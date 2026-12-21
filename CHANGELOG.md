@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.19.0](https://github.com/oadrianrabelo/livro-caixa/compare/v0.18.0...v0.19.0) (2026-12-21)
+
+
+### ✨ Novas Funcionalidades
+
+* tela Arrumar com as pendências de todos os meses ([#48](https://github.com/oadrianrabelo/livro-caixa/issues/48)) ([196e184](https://github.com/oadrianrabelo/livro-caixa/commit/196e184508e668076d81271b6da6a463f6580d23))
+
 ## [0.18.0](https://github.com/oadrianrabelo/livro-caixa/compare/v0.17.0...v0.18.0) (2026-12-01)
 
 
