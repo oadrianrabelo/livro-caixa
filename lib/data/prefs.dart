@@ -42,6 +42,9 @@ class Prefs extends ChangeNotifier {
   Future<void> setShopping(List<CartItem> items) =>
       _db.setSetting('shopping', jsonEncode([for (final i in items) i.toJson()]));
 
+  /// Dia (AAAA-MM-DD) da última vez em que os saldos foram conferidos neste aparelho.
+  String? get reconciledAt => _values['reconciled_at'];
+
   int get titheBp => _int('tithe_bp', defaultTitheBp);
   int get offeringBp => _int('offering_bp', defaultOfferingBp);
 

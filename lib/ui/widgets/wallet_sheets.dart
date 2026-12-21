@@ -220,6 +220,7 @@ class _ReconcileState extends State<_Reconcile> {
       await scope.db.setEnvelopeStart(e.id, e.initialBalance + typed - cur);
       changed++;
     }
+    await scope.db.setSetting('reconciled_at', today());
     if (!mounted) return;
     Navigator.pop(context);
     lcToast(

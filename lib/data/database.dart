@@ -524,6 +524,18 @@ class AppDatabase extends _$AppDatabase {
     return newEntryId;
   }
 
+  /// Põe a mesma categoria em vários lançamentos (arrumar em lote).
+  Future<void> setCategory(Iterable<String> ids, String categoryId) => (update(
+    entries,
+  )..where((e) => e.id.isIn(ids))).write(EntriesCompanion(categoryId: Value(categoryId), updatedAt: Value(now())));
+
+  /// Aplica categorias diferentes de uma vez (lançamento -> categoria).
+  Future<void> setCategories(Map<String, String> byEntry) => transaction(() async {
+    for (final MapEntry(:key, :value) in byEntry.entries) {
+      await setCategory([key], value);
+    }
+  });
+
   Future<void> setPaid(String id, bool paid) => (update(
     entries,
   )..where((e) => e.id.equals(id))).write(EntriesCompanion(paid: Value(paid), updatedAt: Value(now())));
